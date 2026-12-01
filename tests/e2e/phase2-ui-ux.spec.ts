@@ -1852,6 +1852,84 @@ test.describe("Phase 2 bulk operations and accessibility", () => {
     await expect(page.getByRole("status")).toHaveCount(0);
   });
 
+  test("shows preview link destinations on hover and keyboard focus", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    const url = `https://example.com/${"reference".repeat(20)}?page=2&section=intro`;
+    await createSavedNote(
+      page,
+      "Link tooltips",
+      `# Link tooltips preview\n\n[External link](${url} "Reference")\n\n[Note link](./Other%20note.md)`
+    );
+    await page.getByRole("button", { name: "Preview" }).click();
+    const external = page.getByRole("link", { name: "External link" });
+    const internal = page.getByRole("link", { name: "Note link" });
+    const tooltip = page.getByRole("tooltip");
+
+    await external.hover();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveAccessibleName(`Reference ${url}`);
+    await expect(tooltip.getByText("Reference", { exact: true })).toBeVisible();
+    const bounds = await tooltip.boundingBox();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+    await tooltip.hover();
+    await expect(tooltip).toBeVisible();
+    await page.getByRole("heading", { name: "Link tooltips preview" }).hover();
+    await expect(tooltip).toHaveCount(0);
+
+    await external.focus();
+    await page.keyboard.press("Tab");
+    await expect(internal).toBeFocused();
+    await expect(tooltip).toHaveText("./Other%20note.md");
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+    await expect(internal).toBeFocused();
+  });
+
+  test("preserves the preview and unsaved edits when an external page closes", async ({
+    context,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const externalUrl = "https://example.com/reference";
+    await context.route(externalUrl, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<h1>External reference</h1>" })
+    );
+    await page.goto("/");
+    await createSavedNote(page, "External link source", "# Saved content");
+    const draft = [
+      "# Unsaved preview",
+      ...Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1}`),
+      `[Open reference](${externalUrl})`,
+    ].join("\n\n");
+    await page.getByLabel("Body").fill(draft);
+    const previewButton = page.getByRole("button", { name: "Preview", exact: true });
+    await previewButton.click();
+
+    const preview = page.locator('.mdPreview[data-preview-mode="interactive"]');
+    const link = preview.getByRole("link", { name: "Open reference" });
+    await link.scrollIntoViewIfNeeded();
+    const scrollTop = await preview.evaluate((element) => element.scrollTop);
+    expect(scrollTop).toBeGreaterThan(0);
+    const appUrl = page.url();
+
+    const [externalPage] = await Promise.all([
+      page.waitForEvent("popup", { timeout: 5000 }),
+      link.click(),
+    ]);
+    await expect(externalPage).toHaveURL(externalUrl);
+    await expect(externalPage.getByRole("heading", { name: "External reference" })).toBeVisible();
+    await externalPage.close();
+
+    await expect(page).toHaveURL(appUrl);
+    await expect(previewButton).toHaveAttribute("aria-pressed", "true");
+    await expect(preview.getByRole("heading", { name: "Unsaved preview" })).toBeAttached();
+    expect(await preview.evaluate((element) => element.scrollTop)).toBe(scrollTop);
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expectBodyEditorValue(page.getByLabel("Body"), draft);
+  });
+
   test("keeps the current preview when a note link is missing or ambiguous", async ({
     page,
   }) => {
