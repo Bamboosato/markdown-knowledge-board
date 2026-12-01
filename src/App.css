@@ -1120,6 +1120,31 @@
   outline-offset: 2px;
 }
 
+.preview-link-tooltip {
+  position: fixed;
+  z-index: 30;
+  width: max-content;
+  max-width: min(32rem, calc(100% - 16px));
+  padding-block: 4px;
+}
+
+.preview-link-tooltip-content {
+  display: block;
+  max-height: 45vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #1d1d1d;
+  color: #ffffff;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.preview-link-tooltip-content strong {
+  display: block;
+}
+
 .slides-panel {
   display: flex;
   min-height: 0;
@@ -3759,7 +3784,8 @@
     background: #ffffff;
   }
 
-  .app > :not(.print-surface) {
+  .app > :not(.print-surface),
+  .preview-link-tooltip {
     display: none !important;
   }
 
