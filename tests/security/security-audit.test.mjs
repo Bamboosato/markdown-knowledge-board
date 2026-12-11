@@ -186,9 +186,11 @@ for (const mode of ['clean', 'findings', 'network', 'invalid-json']) {
 
 // Exercise the real, approved exception without relying on live registry data.
 function deepmergeExceptionFixture() {
-  const configured = JSON.parse(readFileSync(new URL('../../security-audit-exceptions.json', import.meta.url), 'utf8'))
+  // Preserve the November 12 policy as a historical test, not an active allowance.
+  const { exceptions: historical, lock } = JSON.parse(readFileSync(new URL('../fixtures/audit-overlap-2026-11-05.json', import.meta.url), 'utf8'))
   const advisory = 'https://github.com/advisories/GHSA-gcqx-w48m-w2h4'
-  const exceptions = configured.filter((entry) => entry.advisory === advisory)
+  const exceptions = historical.filter((entry) => entry.advisory === advisory)
+    .map((entry) => ({ ...entry, expires: '2026-12-12T00:00:00.000Z' }))
   assert.equal(exceptions.length, 1)
   assert.equal(exceptions[0].advisory, advisory)
   assert.equal(exceptions[0].expires, '2026-12-12T00:00:00.000Z')
@@ -207,11 +209,10 @@ function deepmergeExceptionFixture() {
       'workbox-build': finding('workbox-build', 'low', ['@rollup/plugin-node-resolve']),
       'vite-plugin-pwa': finding('vite-plugin-pwa', 'low', ['workbox-build']),
     }),
-    lock: JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')),
-    exceptions, now: new Date('2026-11-12T00:00:00.000Z'),
+    lock, exceptions, now: new Date('2026-11-12T00:00:00.000Z'),
   }
 }
-test('configured deepmerge exception allows exactly the four development findings', () => {
+test('historical deepmerge exception allows exactly the four development findings', () => {
   const result = evaluateAudits(deepmergeExceptionFixture())
   assert.deepEqual(result, { ok: true, blocked: [], excepted: [
     'deepmerge', '@rollup/plugin-node-resolve', 'workbox-build', 'vite-plugin-pwa',
@@ -260,7 +261,7 @@ for (const [date, ok] of [
   ['2026-12-11T23:59:59.999Z', true],
   ['2026-12-12T00:00:00.000Z', false],
   ['2026-12-12T00:00:00.001Z', false],
-]) test(`configured deepmerge exception expiry: ${date}`, () => {
+]) test(`historical deepmerge exception expiry: ${date}`, () => {
   const f = deepmergeExceptionFixture(); f.now = new Date(date)
   assert.equal(evaluateAudits(f).ok, ok)
 })
@@ -277,13 +278,13 @@ for (const [label, mutate] of Object.entries({
     f.full.vulnerabilities.deepmerge.nodes = [path]
   },
   'critical advisory': (f) => { f.full.vulnerabilities.deepmerge.via[0].severity = 'critical' },
-})) test(`configured deepmerge exception rejects ${label}`, () => {
+})) test(`historical deepmerge exception rejects ${label}`, () => {
   const f = deepmergeExceptionFixture(); mutate(f)
   const result = evaluateAudits(f)
   assert.equal(result.ok, false)
   assert.equal(result.excepted.length, 0)
 })
-test('configured deepmerge exception does not allow an unrelated low finding', () => {
+test('historical deepmerge exception does not allow an unrelated low finding', () => {
   const f = deepmergeExceptionFixture()
   f.lock.packages['node_modules/leaf'] = { version: '1.0.0', dev: true }
   f.full = report({ ...f.full.vulnerabilities, leaf: finding('leaf', 'low') })
@@ -291,13 +292,13 @@ test('configured deepmerge exception does not allow an unrelated low finding', (
 })
 
 for (const severity of ['moderate', 'high', 'critical']) {
-  test(`configured deepmerge exception rejects advisory severity escalation to ${severity}`, () => {
+  test(`historical deepmerge exception rejects advisory severity escalation to ${severity}`, () => {
     const f = deepmergeExceptionFixture()
     f.full.vulnerabilities.deepmerge.via[0].severity = severity
     assert.equal(evaluateAudits(f).ok, false)
     assert.equal(evaluateAudits(f).excepted.length, 0)
   })
-  test(`configured deepmerge exception rejects package severity escalation to ${severity}`, () => {
+  test(`historical deepmerge exception rejects package severity escalation to ${severity}`, () => {
     const f = deepmergeExceptionFixture()
     f.full.vulnerabilities.deepmerge.severity = severity
     f.full = report(f.full.vulnerabilities)
@@ -310,15 +311,20 @@ test('invalid explicit exception severity fails closed', () => {
   assert.equal(evaluateAudits(f).ok, false)
 })
 
-// The deployed policy must not retain obsolete glob/minimatch allowances.
-test('configured policy only permits the reviewed deepmerge advisory', () => {
+test('active policy has no exceptions and blocks the historical deepmerge report', () => {
   const exceptions = JSON.parse(readFileSync(new URL('../../security-audit-exceptions.json', import.meta.url), 'utf8'))
-  assert.deepEqual(exceptions.map(entry => entry.advisory), ['https://github.com/advisories/GHSA-gcqx-w48m-w2h4'])
+  assert.deepEqual(exceptions, [])
+  const result = evaluateAudits({ ...deepmergeExceptionFixture(), exceptions })
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.blocked, [
+    'full: deepmerge', 'full: @rollup/plugin-node-resolve', 'full: workbox-build', 'full: vite-plugin-pwa',
+  ])
+  assert.deepEqual(result.excepted, [])
 })
 for (const [name, advisory] of [
   ['glob', 'https://github.com/advisories/GHSA-3g3m-2fjr-6pw4'],
   ['minimatch', 'https://github.com/advisories/GHSA-g3hv-75wg-m249'],
-]) test(`configured policy blocks a reintroduced ${name} finding and its parents`, () => {
+]) test(`historical deepmerge exception blocks a reintroduced ${name} finding and its parents`, () => {
   const f = deepmergeExceptionFixture()
   const historical = JSON.parse(readFileSync(new URL('../fixtures/audit-overlap-2026-11-05.json', import.meta.url), 'utf8'))
   const entry = historical.exceptions.find(item => item.advisory === advisory)
@@ -336,7 +342,7 @@ for (const [name, advisory] of [
   assert.deepEqual(result.excepted, ['deepmerge', '@rollup/plugin-node-resolve'])
 })
 for (const name of ['@rollup/plugin-node-resolve', 'workbox-build', 'vite-plugin-pwa']) {
-  test(`configured deepmerge exception rejects changed ancestor version: ${name}`, () => {
+  test(`historical deepmerge exception rejects changed ancestor version: ${name}`, () => {
     const f = deepmergeExceptionFixture()
     f.lock.packages[`node_modules/${name}`].version = '99.0.0'
     const result = evaluateAudits(f)
