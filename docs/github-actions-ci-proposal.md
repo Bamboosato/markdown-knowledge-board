@@ -246,3 +246,9 @@ PR #55 の監査で、本番依存0件、全依存low 4パッケージを確認�
 3. 上記が起きなくても期限までに再確認する。継続には改めて明示的な承認が必要。期限を書き換えるだけの自動更新は行わない。
 
 実設定を使うテストで期限の直前・一致・直後、対象外low、別advisory、runtime移行、path/version変更、親依存version変更、severity上昇を確認する。削除したglob/minimatch警告が再登場した場合は波及するWorkbox/PWAも拒否する。
+
+## 12. deepmerge 例外の解除（2026-12-11）
+
+[CVE-2026-93753](https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/93xxx/CVE-2026-93753.json) は11月2日に REJECTED となり、[GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4) も11月16日に撤回された。main の `a9d5ef7` で例外を適用しない npm 監査を再実行し、本番依存・開発依存込みともに0件を確認した。
+
+期限は延長せず、`security-audit-exceptions.json` を空の配列に戻す。PWAのビルド用依存 `deepmerge@4.3.1` とロックファイルは変更しない。過去の例外条件・期限の回帰テストは履歴フィクスチャで維持し、現行設定では同じ報告を許可しないことを検証する。
